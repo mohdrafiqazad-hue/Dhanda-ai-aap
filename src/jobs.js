@@ -6,12 +6,58 @@ import cron from "node-cron";
 import { getDb, save, log } from "./store.js";
 import * as google from "./google.js";
 import * as ai from "./ai.js";
+import { alertsReady, sendAlert } from "./alerts.js";
 
 const TZ = () => process.env.TZ_NAME || "Asia/Kolkata";
 const MAX_AI_DRAFTS_PER_SYNC = 20;
 
 let syncing = false;
 let posting = false;
+
+// ---------- Alerts ----------
+
+const MAX_ALERTS_PER_SYNC = 10;
+
+// Alert na jaaye to bhi app ka baaki kaam nahi rukna chahiye
+async function tryAlert(text) {
+  if (!alertsReady()) return;
+  await sendAlert(text).catch((e) => log(`Alert nahi gaya: ${e.message}`));
+}
+
+function reviewAlertText(rec) {
+  const status = rec.status === "replied" ? `✅ Reply chala gaya:\n${rec.reply}` : "✋ Reply aapki approval ka intezaar kar raha hai. App ke Reviews tab me dekhein.";
+  return `${rec.stars <= 3 ? "⚠️" : "⭐"} Naya review: ${rec.stars}★\n${rec.author}\n\n${rec.comment || "(sirf star diye, kuch likha nahi)"}\n\n${status}`;
+}
+
+async function alertNewReviews(ids) {
+  const db = getDb();
+  const recs = ids.map((id) => db.reviews[id]).filter((r) => r && !r.alerted);
+  const mode = db.settings.reviewAlerts;
+  if (!db.alertsStarted || !alertsReady() || mode === "off") {
+    // Purane reviews ki baadh na aaye: inhe "bata diya" maan lo
+    for (const r of recs) r.alerted = true;
+    db.alertsStarted = true;
+    save();
+    return;
+  }
+  let sent = 0;
+  for (const r of recs) {
+    if (mode === "bad" && r.stars > 3) {
+      r.alerted = true;
+      continue;
+    }
+    if (sent >= MAX_ALERTS_PER_SYNC) break; // baaki agli sync me
+    try {
+      await sendAlert(reviewAlertText(r));
+      r.alerted = true;
+      sent++;
+    } catch (e) {
+      log(`Review alert nahi gaya, agli baar phir koshish hogi: ${e.message}`);
+      break;
+    }
+  }
+  save();
+}
 
 // ---------- Reviews ----------
 
@@ -66,6 +112,7 @@ export async function syncReviews() {
       save();
     }
     save();
+    await alertNewReviews(remote.map((r) => r.id));
     const pending = Object.values(db.reviews).filter((r) => r.status === "pending").length;
     if (drafted || autoReplied) log(`Reviews sync: ${drafted} naye draft, ${autoReplied} auto-reply, ${pending} aapki approval ka intezaar.`);
     return { total: remote.length, drafted, autoReplied, pending };
@@ -216,11 +263,13 @@ export async function dailyPostTick() {
     const post = await generatePost(db.photos.length ? "auto" : undefined);
     if (s.postApproval) {
       log("Aaj ki post ka draft taiyaar hai, Posts tab me approve karein.");
+      await tryAlert(`📢 Aaj ki post taiyaar hai. App ke Posts tab me dekh kar approve karein.\n\n${post.text}`);
     } else {
       await publishPost(post.id);
     }
   } catch (e) {
     log(`Aaj ki post nahi gayi: ${e.message}`);
+    await tryAlert(`❌ Aaj ki post nahi gayi: ${e.message}`);
   } finally {
     posting = false;
   }

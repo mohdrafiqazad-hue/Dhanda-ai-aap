@@ -14,6 +14,7 @@ const DEFAULT_SETTINGS = {
   autoReplyMinStars: 4, // isse kam star wale reviews pehle aapki approval ke liye rukenge
   replyLanguage: "auto", // auto | hinglish | hindi | english
   replyTone: "friendly", // friendly | professional
+  reviewAlerts: "all", // all | bad (1-3 star) | off
   // Daily post settings
   dailyPostEnabled: true,
   postApproval: false, // true = post publish hone se pehle aap approve karenge
@@ -31,6 +32,8 @@ function fresh() {
     photos: [], // aapki upload ki hui photos (post ke saath lagti hain)
     reviewSummary: null, // Google se: kul reviews aur average rating
     insights: null, // growth report ka cache
+    alertsStarted: false, // pehli sync ke purane reviews par alert nahi bhejne
+    competitorIds: [], // Google place IDs
     lastPostDate: null,
     log: [],
   };
@@ -79,6 +82,7 @@ export function updateSettings(patch) {
     else v = String(v ?? "").slice(0, 2000);
     s[key] = v;
   }
+  if (!["all", "bad", "off"].includes(s.reviewAlerts)) s.reviewAlerts = DEFAULT_SETTINGS.reviewAlerts;
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(s.postTime)) s.postTime = DEFAULT_SETTINGS.postTime;
   save();
   return s;

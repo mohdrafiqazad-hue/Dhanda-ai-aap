@@ -12,7 +12,9 @@ Aapki **Google Business Profile** (Google Maps / Search wala business page) ko A
 | 📷 **Asli photo ke saath post** | Apni dukaan ya products ki photos upload karein. AI photo dekh kar uske baare me post likhta hai aur photo ke saath Google par daalta hai. Sabse kam use hui photo pehle lagti hai. |
 | 💯 **Profile score (100 me se)** | Description, phone, website, timing, category, photos, reviews, rating, reply aur posts check karke score deta hai, aur har kami ka Hinglish me tip deta hai. Description AI se likhwa kar seedha Google par daal sakte hain. |
 | 📈 **Growth report** | Pichhle 28 din me kitne logon ne profile dekhi, kitni calls aayi, kitne logon ne raasta poochha, aur pichhle 28 din se kitna badha. Roz ka chart bhi. |
-| 🔎 **Search keywords (local SEO)** | Log kya search karke aapko dhundhte hain (jaise "kirana store near me"). AI in shabdon ko roz ki posts me istemaal karta hai, taaki aap inhi searches me upar aayein. |
+| 🔎 **Search keywords (local SEO)** | Log kya search karke aapko dhundhte hain (jaise "kirana store near me"). AI in shabdon ko roz ki posts me istemaal karta hai, jisse in searches me dikhne me madad mil sakti hai (ranking Google tay karta hai, guarantee nahi). |
+| 🔔 **Phone par alert** | Naya review aate hi Telegram par message. Settings me "har review", "sirf 1-3★" ya "band" chun sakte hain. |
+| 🥊 **Competitor tracking** | 5 tak competitors jod kar unki aur apni rating aur reviews ki ginti saath me dekhein. |
 | 📱 **Phone par dashboard** | Hinglish dashboard jisme reviews, posts, settings aur "kya-kya hua" ka log dikhta hai. |
 | 🔒 **Password** | Dashboard password se band rehta hai. |
 
@@ -89,6 +91,27 @@ Bas! Ab app khud reviews ka reply karega aur roz post daalega.
 
 ---
 
+## Phone par alert (Telegram, free)
+
+1. Telegram me **@BotFather** kholein, `/newbot` bhejein aur naam chunein. Wo ek **token** dega.
+2. Apne naye bot ko kholkar **Start** dabayein aur ek message bhejein.
+3. Browser me `https://api.telegram.org/bot<TOKEN>/getUpdates` kholein. Wahan `"chat":{"id":` ke aage wala number aapka **chat ID** hai.
+4. Dono ko `TELEGRAM_BOT_TOKEN` aur `TELEGRAM_CHAT_ID` me daalein, app dobara chalayein, aur Settings me **Test message bhejo** dabayein.
+
+Token kisi ko na dein. App jodte waqt jo reviews pehle se hain unka alert nahi aata, sirf naye reviews ka aata hai.
+
+## Competitor tracking (Google Places API)
+
+1. Usi Google Cloud project me **Places API (New)** enable karein. Iske liye billing account (card) jodna padta hai.
+2. **Credentials → Create API key** se key banayein aur use sirf Places API tak seemit (restrict) karein.
+3. Key ko `GOOGLE_PLACES_API_KEY` me daalein.
+
+Google har mahine kuch requests free deta hai, uske baad paisa lagta hai. Competitors tab ek baar kholne par har competitor ke liye 1 request lagti hai. Google Cloud me budget alert zaroor lagayein, aur taaza daam Google ke pricing page par dekh lein.
+
+Google ke niyam ke hisaab se competitors ki rating save nahi ki ja sakti. Isliye app aaj ki tulna dikhata hai, purane mahino ka record nahi.
+
+---
+
 ## 24 ghante chalane ke liye
 
 Auto-reply aur roz ki post tabhi hoti hai jab app chal raha ho. Isliye ise kisi server par daalein, jaise Render, Railway ya koi VPS:
@@ -108,6 +131,8 @@ src/server.js   – web server, API, password
 src/google.js   – Google Business Profile API (login, reviews, reply, post, profile, report)
 src/ai.js       – Claude AI se reply aur post likhwana
 src/jobs.js     – automatic kaam: har 30 min review check, roz post, photos, report
+src/alerts.js   – Telegram par alert
+src/competitors.js – competitors ki rating aur reviews (Google Places)
 src/audit.js    – profile score aur sudhaar ke tips
 src/store.js    – data save karna (data/db.json)
 public/index.html – phone-friendly dashboard

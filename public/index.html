@@ -91,6 +91,7 @@
   <button data-tab="posts">Posts</button>
   <button data-tab="report">Report</button>
   <button data-tab="score">Score</button>
+  <button data-tab="competitors">Competitors</button>
   <button data-tab="settings">Settings</button>
   <button data-tab="connect">Connect</button>
 </div></nav>
@@ -148,6 +149,18 @@
     <div id="scoreBox"><div class="card muted">Profile check kar rahe hain...</div></div>
   </section>
 
+  <!-- COMPETITORS -->
+  <section id="competitors">
+    <div id="compBox"><div class="card muted">Competitors la rahe hain...</div></div>
+    <form class="card" id="compForm">
+      <b>Naya competitor jodein</b>
+      <label for="compQuery">Kaunsi dukaan? <small>(naam ya kaam, aur area)</small></label>
+      <input id="compQuery" placeholder="jaise: kirana store Aliganj Lucknow">
+      <div style="margin-top:10px"><button class="btn" type="submit">Google Maps par dhundho</button></div>
+      <div id="compResults"></div>
+    </form>
+  </section>
+
   <!-- SETTINGS -->
   <section id="settings">
     <form class="card" id="settingsForm">
@@ -173,6 +186,13 @@
       </select>
       <label>Andaaz</label>
       <select name="replyTone"><option value="friendly">Dostana</option><option value="professional">Professional</option></select>
+
+      <hr style="border:0;border-top:1px solid var(--line);margin:20px 0">
+      <b>Phone par alert</b>
+      <label>Naya review aane par Telegram message</label>
+      <select name="reviewAlerts"><option value="all">Har review par</option><option value="bad">Sirf 1-3★ wale par</option><option value="off">Band</option></select>
+      <p class="muted" id="alertState" style="font-size:14px;margin:8px 0"></p>
+      <button class="btn ghost" type="button" id="alertTest">Test message bhejo</button>
 
       <hr style="border:0;border-top:1px solid var(--line);margin:20px 0">
       <b>Roz ki post</b>
@@ -236,6 +256,7 @@ function showTab(name) {
   if (name === "connect") renderConnect();
   if (name === "report") loadReport();
   if (name === "score") loadAudit();
+  if (name === "competitors") loadCompetitors();
 }
 document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
 
@@ -258,6 +279,8 @@ async function loadStatus() {
   $("#log").replaceChildren(...(state.log.length ? state.log.map((l) => h("li", {}, h("time", {}, when(l.at)), l.message)) : [h("li", { class: "muted" }, "Abhi tak kuch nahi hua.")]));
   $("#postTimeLabel").textContent = state.settings.postTime;
   fillSettings(state.settings);
+  $("#alertState").textContent = state.alertsReady ? "Telegram juda hua hai." : "Telegram abhi juda nahi hai. README ke 'Phone par alert' steps dekhein.";
+  $("#alertTest").disabled = !state.alertsReady;
   if (state.connected && !loadStatus.scoreLoaded) {
     loadStatus.scoreLoaded = true;
     api("/api/audit").then(renderScoreCard).catch(() => {});
@@ -381,7 +404,7 @@ async function loadReport(force) {
           h("table", {}, h("tr", {}, h("th", {}, "Din"), h("th", { class: "n" }, "Views"), h("th", { class: "n" }, "Calls"), h("th", { class: "n" }, "Raasta")),
             ...r.days.slice().reverse().map((d) => h("tr", {}, h("td", {}, dayLabel(d.date)), h("td", { class: "n" }, fmt(d.views)), h("td", { class: "n" }, fmt(d.calls)), h("td", { class: "n" }, fmt(d.directions))))))),
       h("div", { class: "card" }, h("b", {}, "Log aapko kya search karke dhundhte hain"),
-        h("p", { class: "muted", style: "margin:2px 0 8px;font-size:14px" }, "Pichhle 3 mahine. AI in shabdon ko roz ki posts me istemaal karta hai, taaki aap inhi searches me upar aayein."),
+        h("p", { class: "muted", style: "margin:2px 0 8px;font-size:14px" }, "Pichhle 3 mahine. AI in shabdon ko roz ki posts me istemaal karta hai, jisse in searches me dikhne me madad mil sakti hai."),
         ...(r.keywords.length ? r.keywords.map((k) => h("div", { class: "kw" }, h("span", {}, k.keyword), h("b", { style: "font-variant-numeric:tabular-nums" }, k.approx ? `<${fmt(k.count)}` : fmt(k.count)),
           h("i", { class: "meter", style: `width:${Math.max(2, (k.count / kwMax) * 100)}%` })))
           : [h("p", { class: "muted" }, "Abhi keywords ka data nahi hai.")])),
@@ -478,7 +501,54 @@ $("#settingsForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const f = e.target, data = {};
   for (const el of f.elements) if (el.name) data[el.name] = el.type === "checkbox" ? el.checked : el.value;
-  await busy(f.querySelector("button"), async () => { await api("/api/settings", data); delete f.dataset.dirty; toast("Settings save ho gayi ✅"); await loadStatus(); });
+  await busy(f.querySelector("button[type=submit]"), async () => { await api("/api/settings", data); delete f.dataset.dirty; toast("Settings save ho gayi ✅"); await loadStatus(); });
+});
+
+$("#alertTest").addEventListener("click", (e) => busy(e.target, async () => { await api("/api/alerts/test", {}); toast("Message bhej diya, Telegram dekhein ✅"); }));
+
+// ---------- Competitors ----------
+const rating = (r) => (r ? `${Number(r).toFixed(1)}★` : "-");
+const mapsLink = (c) => (c.mapsUrl && c.mapsUrl.startsWith("https://") ? h("a", { href: c.mapsUrl, target: "_blank", rel: "noopener", style: "color:var(--brand);font-size:14px" }, "Google Maps par dekhein") : null);
+function compAdvice(own, list) {
+  if (own.reviews === null || !list.length) return null;
+  const most = list.reduce((a, b) => (b.reviews > a.reviews ? b : a));
+  const best = list.reduce((a, b) => ((b.rating || 0) > (a.rating || 0) ? b : a));
+  const tips = [];
+  tips.push(most.reviews > own.reviews ? `Reviews me ${most.name} aapse ${fmt(most.reviews - own.reviews)} aage hai. Khush customers se review maangein.` : "Reviews ki ginti me aap sabse aage ya barabar hain.");
+  if (own.rating) tips.push((best.rating || 0) > own.rating ? `Rating me ${best.name} (${rating(best.rating)}) aapse aage hai. Bure reviews ki shikayat door karein.` : "Rating me aap sabse aage ya barabar hain.");
+  return h("ul", { style: "margin:8px 0 0" }, tips.map((t) => h("li", {}, t)));
+}
+async function loadCompetitors() {
+  const box = $("#compBox");
+  try {
+    const d = await api("/api/competitors");
+    if (!$("#compQuery").value) $("#compQuery").value = d.suggestion;
+    if (!d.ready) return box.replaceChildren(h("div", { class: "card notice" }, "Iske liye GOOGLE_PLACES_API_KEY chahiye. README ke 'Competitor tracking' steps dekhein."));
+    const good = d.competitors.filter((c) => !c.error);
+    const rows = [{ ...d.own, own: true }, ...good].sort((a, b) => (b.reviews || 0) - (a.reviews || 0));
+    const failed = d.competitors.filter((c) => c.error);
+    const removeBtn = (c) => h("button", { class: "btn ghost", style: "padding:4px 10px;font-size:14px", "aria-label": `${c.name || "Competitor"} hatao`, onclick: (e) => busy(e.target, async () => { await api(`/api/competitors/${encodeURIComponent(c.id)}/delete`, {}); await loadCompetitors(); }) }, "Hatao");
+    box.replaceChildren(h("div", { class: "card" }, h("b", {}, "Aap aur aapke competitors"),
+      d.competitors.length ? compAdvice(d.own, good) : h("p", { class: "muted", style: "margin:4px 0 0" }, "Abhi koi competitor nahi. Neeche se 5 tak jod sakte hain."),
+      ...rows.map((c) => h("div", { class: "row", style: "justify-content:space-between;border-top:1px solid var(--line);padding:10px 0;margin-top:8px" },
+        h("div", { style: "flex:1;min-width:0" }, h("b", {}, c.name), c.own ? h("span", { class: "chip", style: "margin-left:6px" }, "Aap") : null,
+          h("div", { class: "muted", style: "font-size:14px" }, `${rating(c.rating)} · ${c.reviews === null ? "-" : fmt(c.reviews)} reviews`), mapsLink(c)),
+        c.own ? null : removeBtn(c))),
+      ...failed.map((c) => h("div", { class: "row", style: "justify-content:space-between;border-top:1px solid var(--line);padding:10px 0" }, h("span", { style: "color:var(--bad);flex:1;min-width:0" }, c.error), removeBtn(c))),
+      good.length ? h("p", { class: "muted", style: "font-size:13px;margin:8px 0 0" }, "Competitors ka data: ", h("span", { translate: "no" }, "Google Maps")) : null));
+  } catch (e) {
+    box.replaceChildren(h("div", { class: "card" }, e.message));
+  }
+}
+$("#compForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  busy(e.target.querySelector("button[type=submit]"), async () => {
+    const list = await api("/api/competitors/search", { query: $("#compQuery").value });
+    $("#compResults").replaceChildren(...(list.length ? list.map((c) => h("div", { class: "row", style: "justify-content:space-between;border-top:1px solid var(--line);padding:10px 0;margin-top:8px" },
+      h("div", { style: "flex:1;min-width:0" }, h("b", {}, c.name), h("div", { class: "muted", style: "font-size:14px" }, `${c.address} · ${rating(c.rating)} · ${fmt(c.reviews)} reviews`)),
+      h("button", { class: "btn", type: "button", onclick: (ev) => busy(ev.target, async () => { await api("/api/competitors", { id: c.id }); toast("Competitor jud gaya ✅"); await loadCompetitors(); }) }, "Jodo")))
+      .concat(h("p", { class: "muted", style: "font-size:13px;margin:8px 0 0" }, "Data: ", h("span", { translate: "no" }, "Google Maps"))) : [h("p", { class: "muted" }, "Kuch nahi mila. Naam ya area badal kar dekhein.")]));
+  });
 });
 
 // ---------- Connect ----------
@@ -506,7 +576,7 @@ async function renderConnect() {
   }
 }
 
-const TABS = ["home", "reviews", "posts", "report", "score", "settings", "connect"];
+const TABS = ["home", "reviews", "posts", "report", "score", "competitors", "settings", "connect"];
 const tabFromHash = () => { const t = (location.hash || "#home").slice(1); return TABS.includes(t) ? t : "home"; };
 window.addEventListener("hashchange", () => showTab(tabFromHash()));
 loadStatus().then(() => showTab(tabFromHash())).catch((e) => toast(e.message));

@@ -8,6 +8,8 @@ import * as google from "./google.js";
 import * as ai from "./ai.js";
 import * as jobs from "./jobs.js";
 import { computeAudit } from "./audit.js";
+import { alertsReady, sendAlert } from "./alerts.js";
+import * as competitors from "./competitors.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -58,6 +60,7 @@ app.get("/api/status", wrap(() => {
     demo: google.isDemo(),
     aiReady: ai.aiReady(),
     passwordSet: Boolean(PASSWORD),
+    alertsReady: alertsReady(),
     hasLogin: google.hasLogin(),
     connected: google.isConnected(),
     locationTitle: db.google.locationTitle,
@@ -82,7 +85,7 @@ app.get("/auth/google", (req, res) => {
 app.post("/api/disconnect", wrap(() => {
   const db = getDb();
   db.google = { tokens: null, accountName: null, locationName: null, locationTitle: null };
-  db.reviews = {};
+  Object.assign(db, { reviews: {}, reviewSummary: null, insights: null, alertsStarted: false }); // purane business ka data na rahe
   save();
   log("Google account disconnect kiya gaya.");
 }));
@@ -98,7 +101,7 @@ app.post("/api/location", wrap(async (req) => {
   Object.assign(db.google, { accountName, locationName, locationTitle: title || match.title });
   if (!db.settings.businessName) db.settings.businessName = match.title;
   if (!db.settings.city && match.address) db.settings.city = match.address;
-  db.reviews = {};
+  Object.assign(db, { reviews: {}, reviewSummary: null, insights: null, alertsStarted: false }); // purane business ka data na rahe
   save();
   log(`Business chuna gaya: ${match.title}`);
   jobs.syncReviews().catch((e) => log(`Review sync fail: ${e.message}`));
@@ -149,6 +152,15 @@ app.post("/api/profile/description", wrap(async (req) => {
 // Growth report
 app.get("/api/report", wrap(() => jobs.getInsights()));
 app.post("/api/report/refresh", wrap(() => jobs.getInsights({ force: true })));
+
+// Alerts
+app.post("/api/alerts/test", wrap(() => sendAlert("✅ My Business Manager: alert sahi chal raha hai. Naya review aate hi yahan message aayega.")));
+
+// Competitors
+app.get("/api/competitors", wrap(() => competitors.listCompetitors()));
+app.post("/api/competitors/search", wrap((req) => competitors.searchCompetitors(req.body?.query)));
+app.post("/api/competitors", wrap((req) => competitors.addCompetitor(req.body?.id)));
+app.post("/api/competitors/:id/delete", wrap((req) => competitors.removeCompetitor(req.params.id)));
 
 // Badi photo ya galat JSON par bhi saaf message
 app.use((err, req, res, next) => {
